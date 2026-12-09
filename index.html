@@ -331,6 +331,7 @@
     let timeLeft = 60;
     let timerId = null;
     let isLocked = false;
+    let revealTimers = [];
 
     const BOARD_NUMBERS = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
 
@@ -474,14 +475,14 @@
       svg.appendChild(pinLayer);
     }
 
-    // ボード上の座標計算＆マーカー描画
-    function renderBoardPins(darts) {
+    // ボード上の座標計算＆マーカー描画（指定本数分だけ表示）
+    function renderBoardPins(darts, visibleCount = darts.length) {
       const pinLayer = document.getElementById('pin-layer');
       if (!pinLayer) return;
       pinLayer.innerHTML = '';
       const ns = 'http://www.w3.org/2000/svg';
 
-      darts.forEach((d, idx) => {
+      darts.slice(0, visibleCount).forEach((d, idx) => {
         let x = 0, y = 0;
         if (d.type === 'IBULL') {
           // インナーブル (D-BULL / ファットBULL)
@@ -622,7 +623,35 @@
       }
     }
 
+    function renderDartBadges(darts, visibleCount) {
+      const badgesEl = document.getElementById('dart-badges');
+      badgesEl.innerHTML = darts.map((d, idx) => {
+        if (idx < visibleCount) {
+          const st = PIN_STYLES[idx];
+          return `
+            <div class="rounded-xl border ${st.badgeBg} py-1.5 px-2 flex items-center justify-center gap-1.5 transition-all duration-100 scale-100">
+              <span class="w-2.5 h-2.5 rounded-full ${st.dotBg} shrink-0"></span>
+              <span class="font-mono-num text-sm sm:text-base font-black leading-none">${d.label}</span>
+            </div>
+          `;
+        } else {
+          return `
+            <div class="rounded-xl border border-slate-700/70 bg-[#0f172a]/70 py-1.5 px-2 flex items-center justify-center gap-1.5 opacity-45">
+              <span class="w-2 h-2 rounded-full bg-slate-600 shrink-0"></span>
+              <span class="font-mono-num text-sm sm:text-base font-bold text-slate-500 leading-none">--</span>
+            </div>
+          `;
+        }
+      }).join('');
+    }
+
+    function clearRevealTimers() {
+      revealTimers.forEach(id => clearTimeout(id));
+      revealTimers = [];
+    }
+
     function nextQuestion() {
+      clearRevealTimers();
       currentDarts = [generateSingleDart(), generateSingleDart(), generateSingleDart()];
       const sumScore = currentDarts.reduce((acc, d) => acc + d.score, 0);
 
@@ -642,24 +671,26 @@
         document.getElementById('question-prompt').textContent = `${baseScore} から引いた残りは？`;
       }
 
-      // 3本バッジ描画（常にラベル表示）
-      const badgesEl = document.getElementById('dart-badges');
-      badgesEl.innerHTML = currentDarts.map((d, idx) => {
-        const st = PIN_STYLES[idx];
-        return `
-          <div class="rounded-xl border ${st.badgeBg} py-1.5 px-2 flex items-center justify-center gap-1.5">
-            <span class="w-2.5 h-2.5 rounded-full ${st.dotBg} shrink-0"></span>
-            <span class="font-mono-num text-sm sm:text-base font-black leading-none">${d.label}</span>
-          </div>
-        `;
-      }).join('');
-
-      renderBoardPins(currentDarts);
-
       typedInput = '';
       isLocked = false;
       resetAnswerCardStyle();
       updateInputDisplay();
+
+      // 1本目（即表示）→ 2本目（320ms後）→ 3本目（640ms後）と0.32秒間隔で順番に刺す
+      renderDartBadges(currentDarts, 1);
+      renderBoardPins(currentDarts, 1);
+
+      revealTimers.push(setTimeout(() => {
+        if (timeLeft <= 0) return;
+        renderDartBadges(currentDarts, 2);
+        renderBoardPins(currentDarts, 2);
+      }, 320));
+
+      revealTimers.push(setTimeout(() => {
+        if (timeLeft <= 0) return;
+        renderDartBadges(currentDarts, 3);
+        renderBoardPins(currentDarts, 3);
+      }, 640));
     }
 
     // ==================== テンキー入力＆オート判定 ====================
@@ -821,6 +852,7 @@
 
     // 終了時1.6秒のTIME UP演出（誤タップ防止）
     function triggerTimeUp() {
+      clearRevealTimers();
       isLocked = true;
       const banner = document.getElementById('timeup-banner');
       banner.classList.remove('hidden');
